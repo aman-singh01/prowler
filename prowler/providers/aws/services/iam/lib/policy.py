@@ -484,6 +484,52 @@ def is_condition_restricting_to_trusted_ips(
     return False
 
 
+def statement_grants_any_action(statement: dict, actions: list) -> bool:
+    """
+    Check if an Allow statement grants at least one of the given actions.
+
+    Action patterns are matched as IAM does: case-insensitively, with ``*`` and ``?`` as wildcards.
+    For a statement that uses NotAction, every action that its patterns do not exclude is granted.
+    A statement with neither Action nor NotAction grants nothing.
+
+    Args:
+        statement (dict): The policy statement to check
+        actions (list): The actions to look for, e.g. ["s3:PutObject", "s3:Put*"]. Entries with a wildcard
+            stand for statements that grant a whole family of actions, so they are only used to match
+            Action patterns. With NotAction, the concrete actions decide, unless there are none.
+    Returns:
+        bool: True if the statement grants at least one of the actions, False otherwise
+    """
+    action_patterns = statement.get("Action")
+    if action_patterns:
+        if isinstance(action_patterns, str):
+            action_patterns = [action_patterns]
+        return any(
+            iam_pattern_matches(pattern, action)
+            for pattern in action_patterns
+            if isinstance(pattern, str)
+            for action in actions
+        )
+
+    not_action_patterns = statement.get("NotAction")
+    if not_action_patterns:
+        if isinstance(not_action_patterns, str):
+            not_action_patterns = [not_action_patterns]
+        concrete_actions = [
+            action for action in actions if "*" not in action and "?" not in action
+        ]
+        return any(
+            not any(
+                iam_pattern_matches(pattern, action)
+                for pattern in not_action_patterns
+                if isinstance(pattern, str)
+            )
+            for action in concrete_actions or actions
+        )
+
+    return False
+
+
 # TODO: Add logic for deny statements
 def is_policy_public(
     policy: dict,
@@ -584,31 +630,7 @@ def is_policy_public(
 
                 if has_public_access and (
                     not not_allowed_actions  # If not_allowed_actions is empty, the function will not consider the actions in the policy
-                    or (
-                        statement.get(
-                            "Action"
-                        )  # If the statement has no action, it is not public
-                        and (
-                            (
-                                (
-                                    isinstance(statement.get("Action", ""), list)
-                                    and "*" in statement["Action"]
-                                )
-                                or (
-                                    isinstance(statement.get("Action", ""), str)
-                                    and statement.get("Action", "") == "*"
-                                )
-                            )
-                            or (
-                                isinstance(statement.get("Action", ""), list)
-                                and any(
-                                    action in not_allowed_actions
-                                    for action in statement["Action"]
-                                )
-                            )
-                            or (statement.get("Action", "") in not_allowed_actions)
-                        )
-                    )
+                    or statement_grants_any_action(statement, not_allowed_actions)
                 ):
                     is_public = not statement.get("Condition", {}) or (
                         not is_condition_block_restrictive(

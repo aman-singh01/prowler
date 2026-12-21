@@ -1,0 +1,1 @@
+`is_policy_public` now matches wildcard `Action` patterns and `NotAction` statements against the actions a check looks for, so a public policy that grants them that way is no longer reported as private

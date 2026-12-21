@@ -2282,6 +2282,70 @@ class Test_Policy:
         }
         assert not is_policy_public(policy, TRUSTED_AWS_ACCOUNT_NUMBER)
 
+    S3_WRITE_ACTIONS = [
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:*",
+        "s3:Put*",
+        "s3:Delete*",
+    ]
+
+    @staticmethod
+    def _public_allow(**action_fields):
+        return {
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": "*",
+                    "Resource": "arn:aws:s3:::bucket/*",
+                    **action_fields,
+                }
+            ]
+        }
+
+    @pytest.mark.parametrize(
+        "action_fields",
+        [
+            {"Action": "s3:PutObjec*"},
+            {"Action": "s3:Put?bject"},
+            {"Action": "S3:PUTOBJECT"},
+            {"Action": ["s3:GetObject", "s3:Delete*"]},
+            {"Action": "*"},
+            {"NotAction": "s3:GetObject"},
+            {"NotAction": ["s3:GetObject", "s3:ListBucket"]},
+        ],
+    )
+    def test_is_policy_public_not_allowed_actions_granted(self, action_fields):
+        policy = self._public_allow(**action_fields)
+        assert is_policy_public(
+            policy,
+            TRUSTED_AWS_ACCOUNT_NUMBER,
+            not_allowed_actions=self.S3_WRITE_ACTIONS,
+        )
+
+    @pytest.mark.parametrize(
+        "action_fields",
+        [
+            {"Action": "s3:GetObject"},
+            {"Action": "s3:GetObject*"},
+            {"Action": ["s3:GetObject", "s3:ListBucket"]},
+            {},
+            {"NotAction": "s3:*"},
+            {"NotAction": ["s3:Put*", "s3:Delete*", "s3:PutObject", "s3:DeleteObject"]},
+        ],
+    )
+    def test_is_policy_public_not_allowed_actions_not_granted(self, action_fields):
+        policy = self._public_allow(**action_fields)
+        assert not is_policy_public(
+            policy,
+            TRUSTED_AWS_ACCOUNT_NUMBER,
+            not_allowed_actions=self.S3_WRITE_ACTIONS,
+        )
+
+    def test_is_policy_public_not_allowed_actions_ignored_when_empty(self):
+        policy = self._public_allow(NotAction="s3:*")
+        assert is_policy_public(policy, TRUSTED_AWS_ACCOUNT_NUMBER)
+
     def test_is_policy_public_with_principal_dict(self):
         policy = {
             "Statement": [
